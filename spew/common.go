@@ -89,6 +89,12 @@ func handleMethods(cs *ConfigState, w io.Writer, v reflect.Value) (handled bool)
 	// to enforce visibility rules.  We use unsafe, when it's available,
 	// to bypass these restrictions since this package does not mutate the
 	// values.
+	//
+	// Record addressability first. unsafeReflectValue sets the address flag
+	// even when the value has no address, and Addr then returns a pointer
+	// that does not point at the value. Calling a pointer-receiver method
+	// through that pointer faults.
+	wasAddr := v.CanAddr()
 	if !v.CanInterface() {
 		if UnsafeDisabled {
 			return false
@@ -103,10 +109,13 @@ func handleMethods(cs *ConfigState, w io.Writer, v reflect.Value) (handled bool)
 	// mutate the value, however, types which choose to satisify an error or
 	// Stringer interface with a pointer receiver should not be mutating their
 	// state inside these interface methods.
-	if !cs.DisablePointerMethods && !UnsafeDisabled && !v.CanAddr() {
-		v = unsafeReflectValue(v)
+	if !cs.DisablePointerMethods && !UnsafeDisabled && !wasAddr && v.CanInterface() {
+		cp := reflect.New(v.Type()).Elem()
+		cp.Set(v)
+		v = cp
+		wasAddr = true
 	}
-	if v.CanAddr() {
+	if wasAddr {
 		v = v.Addr()
 	}
 
